@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>トークdeじゃんけん</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-align: center;
+      padding: 20px;
+      margin: 0;
+      background: #fff8fb;
+      color: #333;
+    }
+    .card {
+      max-width: 440px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(255, 133, 179, 0.16);
+    }
+    .room-badge {
+      display: inline-block;
+      background: #ffe6f0;
+      color: #d6336c;
+      font-weight: bold;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      margin-bottom: 12px;
+    }
+    .btn {
+      font-size: 1.05rem;
+      font-weight: bold;
+      padding: 12px 18px;
+      margin: 6px;
+      border: none;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.2s ease;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-invite {
+      background: #06c755;
+      color: #fff;
+      width: 100%;
+      max-width: 300px;
+    }
+    .btn-hand {
+      background: #ff85b3;
+      color: #fff;
+      font-size: 1.15rem;
+      min-width: 92px;
+    }
+    .btn-reset {
+      background: #6c757d;
+      color: #fff;
+      margin-top: 14px;
+    }
+    .players-box {
+      display: flex;
+      justify-content: space-around;
+      gap: 10px;
+      margin: 16px 0;
+      padding: 12px;
+      background: #fff0f6;
+      border-radius: 14px;
+    }
+    .player-col {
+      flex: 1;
+      font-size: 0.92rem;
+    }
+    .result-box {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #f8f9fa;
+      font-weight: bold;
+      font-size: 1.05rem;
+      min-height: 28px;
+    }
+    .notice {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: #666;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="greeting">読み込み中...</h2>
+    <div class="room-badge" id="roomBadge">ルームID: ----</div>
+
+    <div>
+      <button class="btn btn-invite" onclick="inviteFriend()">💌 友達・グループに招待を送る</button>
+    </div>
+
+    <div class="players-box">
+      <div class="player-col">
+        <div><strong>プレイヤー1</strong></div>
+        <div id="p1Name">待機中...</div>
+        <div id="p1HandStatus">未選択</div>
+      </div>
+      <div class="player-col">
+        <div><strong>プレイヤー2</strong></div>
+        <div id="p2Name">待機中...</div>
+        <div id="p2HandStatus">未選択</div>
+      </div>
+    </div>
+
+    <div id="handButtons">
+      <button class="btn btn-hand" id="btn-グー" onclick="chooseHand('グー')" disabled>✊ グー</button>
+      <button class="btn btn-hand" id="btn-チョキ" onclick="chooseHand('チョキ')" disabled>✌️ チョキ</button>
+      <button class="btn btn-hand" id="btn-パー" onclick="chooseHand('パー')" disabled>🖐️ パー</button>
+    </div>
+
+    <div class="result-box" id="resultBox">2人が入室したら手を選んでね〜！✨</div>
+    <button class="btn btn-reset" id="resetBtn" onclick="resetRound()" style="display:none;">🔄 もう一回勝負する！</button>
+    <div class="notice" id="notice"></div>
+  </div>
+
+  <script type="module">
+    // Firebase v11 モジュールSDKをCDNから読み込むよ！
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import { getDatabase, ref, set, update, onValue, get } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+
+    // ★1. 自分のLIFF IDに書き換えてね！
+    const liffId = "2013220820-z5tPFlM2";
+
+    // ★2. 自分のFirebaseプロジェクトの設定に書き換えてね！
+    const firebaseConfig = {
+      apiKey: "AIzaSyDMEtEbWj7krlQS89AfcpdwkfmTeRKgzfQ",
+      authDomain: "talk-de-janken.firebaseapp.com",
+      databaseURL: "https://talk-de-janken-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "talk-de-janken",
+      storageBucket: "talk-de-janken.firebasestorage.app",
+      messagingSenderId: "527743032936",
+      appId: "1:527743032936:web:66981b7127e178791ee5dd"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    let userId = "guest_" + Math.random().toString(36).substring(2, 8);
+    let userName = "プレイヤー";
+    let mySlot = null; // "p1" または "p2"
+    let currentRoomData = null;
+    let lastSentResultKey = ""; // 同じ結果のトーク二重送信を防ぐよ！
+
+    const params = new URLSearchParams(window.location.search);
+    const roomId = params.get("room") || Math.random().toString(36).substring(2, 8).toUpperCase();
+    const roomRef = ref(db, `rooms/${roomId}`);
+
+    document.getElementById("roomBadge").innerText = `ルームID: ${roomId}`;
+
+    async function initApp() {
+      try {
+        await liff.init({ liffId });
+        if (!liff.isLoggedIn()) {
+          liff.login();
+          return;
+        }
+        const profile = await liff.getProfile();
+        if (profile) {
+          userId = profile.userId;
+          userName = profile.displayName;
+        }
+      } catch (err) {
+        console.warn("LIFF初期化スキップまたはエラー:", err);
+        document.getElementById("notice").innerText = "※LINE外から開いている場合は一部機能が制限されるよ〜！";
+      }
+
+      document.getElementById("greeting").innerText = `${userName}さん、ようこそ！💕`;
+      await joinRoomSlot();
+      listenRoom();
+    }
+
+    // 部屋に入って p1 か p2 の席を確保するよ！
+    async function joinRoomSlot() {
+      const snap = await get(roomRef);
+      const data = snap.val();
+
+      if (!data) {
+        mySlot = "p1";
+        await set(roomRef, {
+          p1: { userId, name: userName, hand: null },
+          p2: null,
+          updatedAt: Date.now()
+        });
+      } else if (data.p1 && data.p1.userId === userId) {
+        mySlot = "p1";
+        await update(ref(db, `rooms/${roomId}/p1`), { name: userName });
+      } else if (data.p2 && data.p2.userId === userId) {
+        mySlot = "p2";
+        await update(ref(db, `rooms/${roomId}/p2`), { name: userName });
+      } else if (!data.p1) {
+        mySlot = "p1";
+        await update(roomRef, { p1: { userId, name: userName, hand: null } });
+      } else if (!data.p2) {
+        mySlot = "p2";
+        await update(roomRef, { p2: { userId, name: userName, hand: null } });
+      } else {
+        mySlot = "spectator";
+        document.getElementById("notice").innerText = "この部屋は満員（2人）だから観戦モードになってるよ〜👀";
+      }
+    }
+
+    // 部屋のリアルタイム更新を監視するよ！
+    function listenRoom() {
+      onValue(roomRef, (snapshot) => {
+        const data = snapshot.val();
+        currentRoomData = data;
+        renderState(data);
+      });
+    }
+
+    function judgeHands(h1, h2) {
+      if (h1 === h2) return "draw";
+      if (
+        (h1 === "グー" && h2 === "チョキ") ||
+        (h1 === "チョキ" && h2 === "パー") ||
+        (h1 === "パー" && h2 === "グー")
+      ) {
+        return "p1_win";
+      }
+      return "p2_win";
+    }
+
+    function renderState(data) {
+      const p1 = data?.p1 || null;
+      const p2 = data?.p2 || null;
+
+      document.getElementById("p1Name").innerText = p1 ? p1.name : "待機中...";
+      document.getElementById("p2Name").innerText = p2 ? p2.name : "友達を招待しよう！";
+
+      const bothJoined = Boolean(p1 && p2);
+      const bothChosen = Boolean(p1?.hand && p2?.hand);
+
+      // 手のボタン有効・無効の制御
+      ["グー", "チョキ", "パー"].forEach((hand) => {
+        const btn = document.getElementById(`btn-${hand}`);
+        const myCurrentHand = mySlot === "p1" ? p1?.hand : mySlot === "p2" ? p2?.hand : null;
+        btn.disabled = !bothJoined || Boolean(myCurrentHand) || (mySlot !== "p1" && mySlot !== "p2");
+      });
+
+      if (!p1?.hand) {
+        document.getElementById("p1HandStatus").innerText = p1 ? "考え中... 🤔" : "-";
+      } else if (!bothChosen) {
+        document.getElementById("p1HandStatus").innerText = mySlot === "p1" ? `選んだ：${p1.hand} ✅` : "選択済み 🔒";
+      } else {
+        document.getElementById("p1HandStatus").innerText = `手：${p1.hand}`;
+      }
+
+      if (!p2?.hand) {
+        document.getElementById("p2HandStatus").innerText = p2 ? "考え中... 🤔" : "-";
+      } else if (!bothChosen) {
+        document.getElementById("p2HandStatus").innerText = mySlot === "p2" ? `選んだ：${p2.hand} ✅` : "選択済み 🔒";
+      } else {
+        document.getElementById("p2HandStatus").innerText = `手：${p2.hand}`;
+      }
+
+      const resultBox = document.getElementById("resultBox");
+      const resetBtn = document.getElementById("resetBtn");
+
+      if (!bothJoined) {
+        resultBox.innerText = "上のボタンから友達を招待して、2人そろうのを待とう〜！💌";
+        resetBtn.style.display = "none";
+        return;
+      }
+
+      if (!bothChosen) {
+        resultBox.innerText = "2人そろったよ！好きな手を選んでね〜✊✌️🖐️";
+        resetBtn.style.display = "none";
+        return;
+      }
+
+      // 2人とも選んだら一斉オープン＆勝敗判定！
+      const outcome = judgeHands(p1.hand, p2.hand);
+      let headline = "";
+      let chatSummary = "";
+
+      if (outcome === "draw") {
+        headline = "あいこ！もう一回勝負だ〜！😆";
+        chatSummary = `【LIFFジャンケン対戦】\n${p1.name}（${p1.hand}） vs ${p2.name}（${p2.hand}）\n結果：あいこ〜！😆`;
+      } else if (outcome === "p1_win") {
+        headline = `${p1.name}の勝ち〜！🎉✨`;
+        chatSummary = `【LIFFジャンケン対戦】\n${p1.name}（${p1.hand}） vs ${p2.name}（${p2.hand}）\n結果：${p1.name}の勝ち〜！🎉`;
+      } else {
+        headline = `${p2.name}の勝ち〜！🎉✨`;
+        chatSummary = `【LIFFジャンケン対戦】\n${p1.name}（${p1.hand}） vs ${p2.name}（${p2.hand}）\n結果：${p2.name}の勝ち〜！🎉`;
+      }
+
+      resultBox.innerText = `${p1.name}：${p1.hand} / ${p2.name}：${p2.hand}\n👉 ${headline}`;
+      resetBtn.style.display = "inline-block";
+
+      // 結果が確定したら、各端末で1回だけトーク送信を試みるよ！
+      const resultKey = `${p1.hand}_${p2.hand}_${data?.updatedAt || ""}`;
+      if (lastSentResultKey !== resultKey) {
+        lastSentResultKey = resultKey;
+        sendResultToChat(chatSummary);
+      }
+    }
+
+    async function sendResultToChat(text) {
+      if (typeof liff !== "undefined" && liff.isInClient()) {
+        try {
+          await liff.sendMessages([{ type: "text", text }]);
+        } catch (err) {
+          console.warn("トーク送信スキップ:", err);
+        }
+      }
+    }
+
+    // HTMLのonclickから呼べるようにwindowに公開するよ！
+    window.chooseHand = async function (hand) {
+      if (mySlot !== "p1" && mySlot !== "p2") return;
+      await update(ref(db, `rooms/${roomId}/${mySlot}`), { hand });
+      await update(roomRef, { updatedAt: Date.now() });
+    };
+
+    window.resetRound = async function () {
+      lastSentResultKey = "";
+      await update(ref(db, `rooms/${roomId}/p1`), { hand: null });
+      if (currentRoomData?.p2) {
+        await update(ref(db, `rooms/${roomId}/p2`), { hand: null });
+      }
+      await update(roomRef, { updatedAt: Date.now() });
+    };
+
+    window.inviteFriend = async function () {
+      const inviteUrl = `https://liff.line.me/${liffId}?room=${roomId}`;
+      if (typeof liff === "undefined" || !liff.isApiAvailable("shareTargetPicker")) {
+        document.getElementById("notice").innerText = `招待URL：${inviteUrl}\n※LINEアプリから開くと送信先を選んで招待できるよ！`;
+        return;
+      }
+
+      try {
+        const res = await liff.shareTargetPicker([
+          {
+            type: "flex",
+            altText: `${userName}さんからジャンケン対戦の招待が届いたよ！✊✌️🖐️`,
+            contents: {
+              type: "bubble",
+              body: {
+                type: "box",
+                layout: "vertical",
+                contents: [
+                  {
+                    type: "text",
+                    text: "✊✌️🖐️ ジャンケン勝負！",
+                    weight: "bold",
+                    size: "lg",
+                    color: "#ff5c93"
+                  },
+                  {
+                    type: "text",
+                    text: `${userName}さんから対戦の招待が届いたよ！タップして勝負しよう〜！✨`,
+                    wrap: true,
+                    margin: "md",
+                    size: "sm"
+                  },
+                  {
+                    type: "text",
+                    text: `ルームID: ${roomId}`,
+                    size: "xs",
+                    color: "#888888",
+                    margin: "sm"
+                  }
+                ]
+              },
+              footer: {
+                type: "box",
+                layout: "vertical",
+                contents: [
+                  {
+                    type: "button",
+                    style: "primary",
+                    color: "#06c755",
+                    action: {
+                      type: "uri",
+                      label: "対戦に参加する！🔥",
+                      uri: inviteUrl
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]);
+
+        if (res) {
+          document.getElementById("notice").innerText = "招待カードを送ったよ〜！友達がタップするのを待とうっ💌✨";
+        }
+      } catch (err) {
+        console.error("招待エラー:", err);
+        document.getElementById("notice").innerText = "招待をキャンセルしたか、Share target pickerがOffになってるかも💦";
+      }
+    };
+
+    initApp();
+  </script>
+</body>
+</html>
