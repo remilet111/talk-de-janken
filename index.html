@@ -9,6 +9,8 @@
   <!-- Firebase SDK (compat) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
@@ -255,7 +257,7 @@
           const newUrl = `${window.location.pathname}?room=${roomId}`;
           window.history.replaceState({}, "", newUrl);
         }
-
+        await firebase.auth().signInAnonymously();
         roomRef = db.ref(`rooms/${roomId}`);
         await joinRoom();
         listenRoom();
