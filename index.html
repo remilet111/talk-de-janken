@@ -1,176 +1,54 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>トークdeジャンケン✊️</title>
-  <!-- LIFF SDK -->
-  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <!-- Firebase SDK (compat) -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-      background: #f0f4f8;
-      margin: 0;
-      padding: 20px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      box-sizing: border-box;
+async function inviteFriend() {
+  try {
+    if (!liff.isInClient()) {
+      alert("LINEアプリ内のトークからLIFF URLで開いてね！");
+      return;
     }
-    .card {
-      background: #ffffff;
-      border-radius: 20px;
-      padding: 24px;
-      width: 100%;
-      max-width: 400px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.08);
-      text-align: center;
+    if (!liff.isApiAvailable("shareTargetPicker")) {
+      alert("この環境では招待ピッカーが使えないみたい。LIFF設定の Share target picker が On か確認してね！");
+      return;
     }
-    h1 {
-      font-size: 22px;
-      margin: 0 0 12px;
-      color: #111;
-    }
-    .status {
-      background: #e8f5e9;
-      color: #2e7d32;
-      padding: 12px;
-      border-radius: 12px;
-      font-weight: bold;
-      font-size: 15px;
-      margin-bottom: 20px;
-      line-height: 1.5;
-    }
-    .status.aiko {
-      background: #fff3e0;
-      color: #e65100;
-    }
-    .players {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 20px;
-      font-size: 14px;
-      color: #444;
-    }
-    .player-box {
-      background: #f8fafc;
-      padding: 10px 12px;
-      border-radius: 12px;
-      width: 48%;
-      box-sizing: border-box;
-      white-space: pre-line;
-    }
-    .hands {
-      display: none; /* ★相手が揃うまで非表示にするよ！ */
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 20px;
-    }
-    .hand-btn {
-      flex: 1;
-      padding: 16px 0;
-      font-size: 32px;
-      border: 2px solid #e2e8f0;
-      border-radius: 16px;
-      background: #fff;
-      cursor: pointer;
-      transition: transform 0.1s, border-color 0.2s, background 0.2s;
-    }
-    .hand-btn:active {
-      transform: scale(0.95);
-    }
-    .hand-btn.selected {
-      border-color: #06c755;
-      background: #e8f8ee;
-    }
-    .hand-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .hand-label {
-      display: block;
-      font-size: 12px;
-      margin-top: 4px;
-      color: #333;
-      font-weight: bold;
-    }
-    .action-btn {
-      width: 100%;
-      padding: 14px;
-      border: none;
-      border-radius: 12px;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-      margin-top: 8px;
-    }
-    .invite-btn {
-      background: #06c755;
-      color: #fff;
-    }
-    .reset-btn {
-      background: #334155;
-      color: #fff;
-      display: none;
-    }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>✌️ トークdeジャンケン ✊</h1>
-    <div class="status" id="statusBox">読み込み中...</div>
 
-    <div class="players">
-      <div class="player-box" id="p1Box">P1: 待機中</div>
-      <div class="player-box" id="p2Box">P2: 未参加</div>
-    </div>
+    const liffUrl = `https://liff.line.me/${LIFF_ID}?room=${roomId}`;
+    const res = await liff.shareTargetPicker([
+      {
+        type: "flex",
+        altText: `${myName}さんからジャンケンの招待が届きました！`,
+        contents: {
+          type: "bubble",
+          body: {
+            type: "box",
+            layout: "vertical",
+            contents: [
+              { type: "text", text: "✌️ トークdeジャンケン ✊", weight: "bold", size: "lg" },
+              { type: "text", text: `${myName}さんが対戦相手を待っています！`, margin: "md", wrap: true }
+            ]
+          },
+          footer: {
+            type: "box",
+            layout: "vertical",
+            contents: [
+              {
+                type: "button",
+                style: "primary",
+                color: "#06c755",
+                action: {
+                  type: "uri",
+                  label: "対戦する！",
+                  uri: liffUrl
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]);
 
-    <div class="hands" id="handsArea">
-      <button class="hand-btn" id="btn-rock" onclick="selectHand('rock')" disabled>
-        ✊<span class="hand-label">グー</span>
-      </button>
-      <button class="hand-btn" id="btn-scissors" onclick="selectHand('scissors')" disabled>
-        ✌️<span class="hand-label">チョキ</span>
-      </button>
-      <button class="hand-btn" id="btn-paper" onclick="selectHand('paper')" disabled>
-        🖐️<span class="hand-label">パー</span>
-      </button>
-    </div>
-
-    <button class="action-btn invite-btn" id="inviteBtn" onclick="inviteFriend()">
-      💌 友達を招待する
-    </button>
-    <button class="action-btn reset-btn" id="resetBtn" onclick="resetMatch()">
-      🔄 もう1回勝負する
-    </button>
-  </div>
-
-  <script>
-    const LIFF_ID = "2013220820-z5tPFlM2";
-    const firebaseConfig = {
-      apiKey: "AIzaSyDMEtEbWj7krlQS89AfcpdwkfmTeRKgzfQ",
-      authDomain: "talk-de-janken.firebaseapp.com",
-      databaseURL: "https://talk-de-janken-default-rtdb.asia-southeast1.firebasedatabase.app",
-      projectId: "talk-de-janken",
-      storageBucket: "talk-de-janken.firebasestorage.app",
-      messagingSenderId: "527743032936",
-      appId: "1:527743032936:web:66981b7127e178791ee5dd"
-    };
-
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
-
-    let myUserId = "";
-    let myName = "プレイヤー";
-    let roomId = "";
-    let myRole = ""; // "p1" or "p2"
-    let roomRef = null;
-    let lastNotifiedRound = 0; // 二重通知防止用
-    let isAikoResetting = false; // あいこ自動リセット重複防止用
-
-    const handEmoji = { rock: "✊グー", scissors: "✌️チョ
+    if (!res) {
+      console.log("招待がキャンセルされたよ");
+    }
+  } catch (err) {
+    alert(`招待エラー: ${err.code || ""} ${err.message || err}`);
+    setStatus(`招待エラー: ${err.message || err}`, false);
+  }
+}
