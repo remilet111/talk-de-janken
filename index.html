@@ -179,7 +179,7 @@
           maxlength="40"
           placeholder="例：晩ごはんおごり、皿洗いなど"
         >
-        <button class="purpose-save-btn" id="purposeSaveBtn" onclick="savePurpose()">保存</button>
+        <button type="button" class="purpose-save-btn" id="purposeSaveBtn" onclick="savePurpose()">保存</button>
       </div>
       <div class="purpose-display" id="purposeDisplay">目的：未設定（フリー対戦）</div>
     </div>
@@ -192,21 +192,21 @@
     </div>
 
     <div class="hands" id="handsArea">
-      <button class="hand-btn" id="btn-rock" onclick="selectHand('rock')" disabled>
+      <button type="button" class="hand-btn" id="btn-rock" onclick="selectHand('rock')" disabled>
         ✊<span class="hand-label">グー</span>
       </button>
-      <button class="hand-btn" id="btn-scissors" onclick="selectHand('scissors')" disabled>
+      <button type="button" class="hand-btn" id="btn-scissors" onclick="selectHand('scissors')" disabled>
         ✌️<span class="hand-label">チョキ</span>
       </button>
-      <button class="hand-btn" id="btn-paper" onclick="selectHand('paper')" disabled>
+      <button type="button" class="hand-btn" id="btn-paper" onclick="selectHand('paper')" disabled>
         🖐️<span class="hand-label">パー</span>
       </button>
     </div>
 
-    <button class="action-btn invite-btn" id="inviteBtn" onclick="inviteFriend()">
+    <button type="button" class="action-btn invite-btn" id="inviteBtn" onclick="inviteFriend()">
       💌 友達を招待する
     </button>
-    <button class="action-btn reset-btn" id="resetBtn" onclick="resetMatch()">
+    <button type="button" class="action-btn reset-btn" id="resetBtn" onclick="resetMatch()">
       🔄 もう1回勝負する
     </button>
   </div>
@@ -305,7 +305,7 @@
           updatedAt: Date.now()
         });
         document.getElementById("purposeDisplay").innerText =
-    text ? `目的：${text}` : "目的：未設定（フリー対戦）";
+          text ? `目的：${text}` : "目的：未設定（フリー対戦）";
       } catch (err) {
         alert(`目的の保存に失敗したよ: ${err.message || err}`);
       }
@@ -322,11 +322,9 @@
         const p1 = data.p1;
         const p2 = data.p2;
 
-        // 目的表示の更新
         document.getElementById("purposeDisplay").innerText =
           currentPurpose ? `目的：${currentPurpose}` : "目的：未設定（フリー対戦）";
 
-        // 相手がまだ入っていなくてP1のときだけ入力欄を表示
         const canEditPurpose = (myRole === "p1" && !p2);
         document.getElementById("purposeEditRow").style.display = canEditPurpose ? "flex" : "none";
         const inputEl = document.getElementById("purposeInput");
@@ -448,4 +446,129 @@
     }
 
     async function resetMatch() {
-      const snap = await roomRef.get
+      const snap = await roomRef.get();
+      const currentRound = (snap.val() && snap.val().round) || 1;
+      await roomRef.update({
+        round: currentRound + 1,
+        "p1/hand": "",
+        "p2/hand": "",
+        updatedAt: Date.now()
+      });
+    }
+
+    async function sendWinMessage(winnerName, loserName, winHand, loseHand, purpose) {
+      if (!liff.isInClient()) return;
+      try {
+        const purposeLine = purpose ? `\n🎯 目的：${purpose}` : "";
+        await liff.sendMessages([
+          {
+            type: "text",
+            text: `🏆 トークdeジャンケン結果！${purposeLine}\n勝者：${winnerName}（${handEmoji[winHand]}）\n敗者：${loserName}（${handEmoji[loseHand]}）`
+          }
+        ]);
+      } catch (e) {
+        console.log("メッセージ送信スキップ:", e);
+      }
+    }
+
+    async function inviteFriend() {
+      try {
+        if (!liff.isInClient()) {
+          alert("LINEアプリ内のトークからLIFF URLで開いてね！");
+          return;
+        }
+        if (!liff.isApiAvailable("shareTargetPicker")) {
+          alert("この環境では招待ピッカーが使えないみたい。LIFF設定の Share target picker が On か確認してね！");
+          return;
+        }
+
+        const inputVal = document.getElementById("purposeInput").value.trim();
+        const purposeToUse = inputVal || currentPurpose;
+        if (inputVal && inputVal !== currentPurpose && roomRef) {
+          await roomRef.update({ purpose: inputVal, updatedAt: Date.now() });
+        }
+
+        const liffUrl = `https://liff.line.me/${LIFF_ID}?room=${roomId}`;
+        const bodyContents = [
+          { type: "text", text: "✌️ トークdeジャンケン ✊", weight: "bold", size: "lg" },
+          { type: "text", text: `${myName}さんが対戦相手を待っています！`, margin: "md", wrap: true }
+        ];
+        if (purposeToUse) {
+          bodyContents.push({
+            type: "text",
+            text: `🎯 目的：${purposeToUse}`,
+            margin: "sm",
+            size: "sm",
+            color: "#0284c7",
+            wrap: true
+          });
+        }
+
+        await liff.shareTargetPicker([
+          {
+            type: "flex",
+            altText: `${myName}さんからジャンケンの招待が届きました！`,
+            contents: {
+              type: "bubble",
+              body: {
+                type: "box",
+                layout: "vertical",
+                contents: bodyContents
+              },
+              footer: {
+                type: "box",
+                layout: "vertical",
+                contents: [
+                  {
+                    type: "button",
+                    style: "primary",
+                    color: "#06c755",
+                    action: {
+                      type: "uri",
+                      label: "対戦する！",
+                      uri: liffUrl
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]);
+      } catch (err) {
+        alert(`招待エラー: ${err.code || ""} ${err.message || err}`);
+        setStatus(`招待エラー: ${err.message || err}`, false);
+      }
+    }
+
+    function setStatus(text, isAiko) {
+      const box = document.getElementById("statusBox");
+      box.innerText = text;
+      if (isAiko) {
+        box.classList.add("aiko");
+      } else {
+        box.classList.remove("aiko");
+      }
+    }
+
+    function setButtonsEnabled(enabled) {
+      ["btn-rock", "btn-scissors", "btn-paper"].forEach((id) => {
+        document.getElementById(id).disabled = !enabled;
+      });
+    }
+
+    function highlightSelected(hand) {
+      const map = { rock: "btn-rock", scissors: "btn-scissors", paper: "btn-paper" };
+      Object.entries(map).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (key === hand) {
+          el.classList.add("selected");
+        } else {
+          el.classList.remove("selected");
+        }
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
