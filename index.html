@@ -170,7 +170,6 @@
     let roomId = "";
     let myRole = ""; // "p1" or "p2"
     let roomRef = null;
-    let lastNotifiedRound = 0; // 二重通知防止用
     let isAikoResetting = false; // あいこ自動リセット重複防止用
 
     const handEmoji = { rock: "✊グー", scissors: "✌️チョキ", paper: "🖐️パー" };
@@ -187,6 +186,8 @@
         myUserId = profile.userId;
         myName = profile.displayName;
 
+        // URLに ?room= がついていれば招待された部屋に入り、
+        // ついていなければ毎回新しい部屋を作るよ！
         const params = new URLSearchParams(window.location.search);
         roomId = params.get("room");
         if (!roomId) {
@@ -211,6 +212,7 @@
         myRole = "p1";
         await roomRef.set({
           round: 1,
+          notifiedRound: 0,
           p1: { uid: myUserId, name: myName, hand: "" },
           p2: null,
           updatedAt: Date.now()
@@ -238,6 +240,7 @@
         if (!data || !data.p1) return;
 
         const round = data.round || 1;
+        const notifiedRound = data.notifiedRound || 0;
         const p1 = data.p1;
         const p2 = data.p2;
 
@@ -305,7 +308,7 @@
                 "p2/hand": "",
                 updatedAt: Date.now()
               });
-            }, 1500);
+            }, 3000);
           }
         } else {
           const resultText = result === "win" ? "🎉 あなたの勝ち！" : "😢 あなたの負け…";
@@ -315,8 +318,9 @@
           );
           document.getElementById("resetBtn").style.display = "block";
 
-          if (result === "win" && lastNotifiedRound !== round) {
-            lastNotifiedRound = round;
+          // このラウンドがまだ通知されていなければ、勝者側から1回だけ通知して記録するよ！
+          if (result === "win" && notifiedRound !== round) {
+            await roomRef.update({ notifiedRound: round });
             sendWinMessage(me.name, opponent.name, myHand, oppHand);
           }
         }
