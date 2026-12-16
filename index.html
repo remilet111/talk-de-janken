@@ -51,19 +51,22 @@
     }
     .players {
       display: flex;
-      justify-content: space-around;
+      justify-content: space-between;
+      gap: 10px;
       margin-bottom: 20px;
       font-size: 14px;
       color: #444;
     }
     .player-box {
       background: #f8fafc;
-      padding: 10px 14px;
+      padding: 10px 12px;
       border-radius: 12px;
-      width: 44%;
+      width: 48%;
+      box-sizing: border-box;
+      white-space: pre-line;
     }
     .hands {
-      display: flex;
+      display: none; /* ★相手が揃うまで非表示にするよ！ */
       justify-content: space-between;
       gap: 10px;
       margin-bottom: 20px;
@@ -123,11 +126,11 @@
     <div class="status" id="statusBox">読み込み中...</div>
 
     <div class="players">
-      <div class="player-box" id="p1Box">自分: 待機中</div>
-      <div class="player-box" id="p2Box">相手: 未参加</div>
+      <div class="player-box" id="p1Box">P1: 待機中</div>
+      <div class="player-box" id="p2Box">P2: 未参加</div>
     </div>
 
-    <div class="hands">
+    <div class="hands" id="handsArea">
       <button class="hand-btn" id="btn-rock" onclick="selectHand('rock')" disabled>
         ✊<span class="hand-label">グー</span>
       </button>
@@ -150,14 +153,14 @@
   <script>
     const LIFF_ID = "2013220820-z5tPFlM2";
     const firebaseConfig = {
-  apiKey: "AIzaSyDMEtEbWj7krlQS89AfcpdwkfmTeRKgzfQ",
-  authDomain: "talk-de-janken.firebaseapp.com",
-  databaseURL: "https://talk-de-janken-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "talk-de-janken",
-  storageBucket: "talk-de-janken.firebasestorage.app",
-  messagingSenderId: "527743032936",
-  appId: "1:527743032936:web:66981b7127e178791ee5dd"
-};
+      apiKey: "AIzaSyDMEtEbWj7krlQS89AfcpdwkfmTeRKgzfQ",
+      authDomain: "talk-de-janken.firebaseapp.com",
+      databaseURL: "https://talk-de-janken-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "talk-de-janken",
+      storageBucket: "talk-de-janken.firebasestorage.app",
+      messagingSenderId: "527743032936",
+      appId: "1:527743032936:web:66981b7127e178791ee5dd"
+    };
 
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
@@ -170,261 +173,4 @@
     let lastNotifiedRound = 0; // 二重通知防止用
     let isAikoResetting = false; // あいこ自動リセット重複防止用
 
-    const handEmoji = { rock: "✊グー", scissors: "✌️チョキ", paper: "🖐️パー" };
-
-    async function init() {
-      await liff.init({ liffId: LIFF_ID });
-      if (!liff.isLoggedIn()) {
-        liff.login();
-        return;
-      }
-
-      const profile = await liff.getProfile();
-      myUserId = profile.userId;
-      myName = profile.displayName;
-
-      const params = new URLSearchParams(window.location.search);
-      roomId = params.get("room");
-      if (!roomId) {
-        roomId = Math.random().toString(36).substring(2, 10);
-        const newUrl = `${window.location.pathname}?room=${roomId}`;
-        window.history.replaceState({}, "", newUrl);
-      }
-
-      roomRef = db.ref(`rooms/${roomId}`);
-      await joinRoom();
-      listenRoom();
-    }
-
-    async function joinRoom() {
-      const snap = await roomRef.get();
-      const data = snap.val();
-
-      if (!data) {
-        myRole = "p1";
-        await roomRef.set({
-          round: 1,
-          p1: { uid: myUserId, name: myName, hand: "" },
-          p2: null,
-          updatedAt: Date.now()
-        });
-      } else if (data.p1 && data.p1.uid === myUserId) {
-        myRole = "p1";
-      } else if (!data.p2) {
-        myRole = "p2";
-        await roomRef.update({
-          p2: { uid: myUserId, name: myName, hand: "" },
-          updatedAt: Date.now()
-        });
-      } else if (data.p2 && data.p2.uid === myUserId) {
-        myRole = "p2";
-      } else {
-        setStatus("この部屋は満員です！新しい部屋を作ってね🙏");
-        return;
-      }
-    }
-
-    function listenRoom() {
-      roomRef.on("value", async (snap) => {
-        const data = snap.val();
-        if (!data || !data.p1) return;
-
-        const round = data.round || 1;
-        const p1 = data.p1;
-        const p2 = data.p2;
-        const me = myRole === "p1" ? p1 : p2;
-        const opponent = myRole === "p1" ? p2 : p1;
-
-        document.getElementById("p1Box").innerText =
-          `${me ? me.name : "自分"}\n${me && me.hand ? "✅ 選択済み" : "🤔 選択中"}`;
-        document.getElementById("p2Box").innerText =
-          opponent ? `${opponent.name}\n${opponent.hand ? "✅ 選択済み" : "🤔 選択中"}` : "相手\n⏳ 未参加";
-
-        // 相手未参加
-        if (!opponent) {
-          setStatus("対戦相手を待っています…\n下のボタンから招待を送ってね！", false);
-          setButtonsEnabled(false);
-          document.getElementById("inviteBtn").style.display = "block";
-          document.getElementById("resetBtn").style.display = "none";
-          return;
-        }
-
-        // 2人揃ったら招待ボタンは隠す
-        document.getElementById("inviteBtn").style.display = "none";
-
-        // 両方まだ出していない、または片方だけ出した状態
-        if (!me.hand || !opponent.hand) {
-          isAikoResetting = false;
-          highlightSelected(me.hand);
-          if (!me.hand) {
-            setStatus(`【第${round}戦】手を選んでね！`, false);
-            setButtonsEnabled(true);
-          } else {
-            setStatus("相手が手を選ぶのを待っています…⏳", false);
-            setButtonsEnabled(false);
-          }
-          document.getElementById("resetBtn").style.display = "none";
-          return;
-        }
-
-        // ★両方出したときの判定！
-        setButtonsEnabled(false);
-        highlightSelected(me.hand);
-        const result = judge(me.hand, opponent.hand);
-
-        if (result === "draw") {
-          // あいこ：メッセージ通知は送らず、1.5秒見せてから自動で手だけリセット！
-          setStatus(
-            `あいこ！（自分:${handEmoji[me.hand]} / 相手:${handEmoji[opponent.hand]}）\n自動で再戦します…🔥`,
-            true
-          );
-          document.getElementById("resetBtn").style.display = "none";
-
-          // p1側が代表して1.5秒後に手をリセット（重複防止フラグ付き）
-          if (myRole === "p1" && !isAikoResetting) {
-            isAikoResetting = true;
-            setTimeout(async () => {
-              await roomRef.update({
-                "p1/hand": "",
-                "p2/hand": "",
-                updatedAt: Date.now()
-              });
-            }, 1500);
-          }
-        } else {
-          // 勝敗がついたときだけトークに通知！
-          const resultText = result === "win" ? "🎉 あなたの勝ち！" : "😢 あなたの負け…";
-          setStatus(
-            `${resultText}\n自分: ${handEmoji[me.hand]} vs 相手: ${handEmoji[opponent.hand]}`,
-            false
-          );
-          document.getElementById("resetBtn").style.display = "block";
-
-          // 勝者側（またはp1側）から代表して1回だけトークに結果を送信
-          if (result === "win" && lastNotifiedRound !== round) {
-            lastNotifiedRound = round;
-            sendWinMessage(me.name, opponent.name, me.hand, opponent.hand);
-          }
-        }
-      });
-    }
-
-    function judge(myHand, oppHand) {
-      if (myHand === oppHand) return "draw";
-      if (
-        (myHand === "rock" && oppHand === "scissors") ||
-        (myHand === "scissors" && oppHand === "paper") ||
-        (myHand === "paper" && oppHand === "rock")
-      ) {
-        return "win";
-      }
-      return "lose";
-    }
-
-    async function selectHand(hand) {
-      if (!myRole) return;
-      setButtonsEnabled(false);
-      await roomRef.update({
-        [`${myRole}/hand`]: hand,
-        updatedAt: Date.now()
-      });
-    }
-
-    async function resetMatch() {
-      const snap = await roomRef.get();
-      const currentRound = (snap.val() && snap.val().round) || 1;
-      await roomRef.update({
-        round: currentRound + 1,
-        "p1/hand": "",
-        "p2/hand": "",
-        updatedAt: Date.now()
-      });
-    }
-
-    async function sendWinMessage(winnerName, loserName, winHand, loseHand) {
-      if (!liff.isInClient()) return;
-      try {
-        await liff.sendMessages([
-          {
-            type: "text",
-            text: `🏆 トークdeジャンケン結果！\n勝者：${winnerName}（${handEmoji[winHand]}）\n敗者：${loserName}（${handEmoji[loseHand]}）`
-          }
-        ]);
-      } catch (e) {
-        console.log("メッセージ送信スキップ:", e);
-      }
-    }
-
-    async function inviteFriend() {
-      if (!liff.isApiAvailable("shareTargetPicker")) {
-        alert("LINEアプリ内から開いて招待してね！");
-        return;
-      }
-      const liffUrl = `https://liff.line.me/${LIFF_ID}?room=${roomId}`;
-      await liff.shareTargetPicker([
-        {
-          type: "flex",
-          altText: `${myName}さんからジャンケンの招待が届きました！`,
-          contents: {
-            type: "bubble",
-            body: {
-              type: "box",
-              layout: "vertical",
-              contents: [
-                { type: "text", text: "✌️ トークdeジャンケン ✊", weight: "bold", size: "lg" },
-                { type: "text", text: `${myName}さんが対戦相手を待っています！`, margin: "md", wrap: true }
-              ]
-            },
-            footer: {
-              type: "box",
-              layout: "vertical",
-              contents: [
-                {
-                  type: "button",
-                  style: "primary",
-                  color: "#06c755",
-                  action: {
-                    type: "uri",
-                    label: "対戦する！",
-                    uri: liffUrl
-                  }
-                }
-              ]
-            }
-          }
-        }
-      ]);
-    }
-
-    function setStatus(text, isAiko) {
-      const box = document.getElementById("statusBox");
-      box.innerText = text;
-      if (isAiko) {
-        box.classList.add("aiko");
-      } else {
-        box.classList.remove("aiko");
-      }
-    }
-
-    function setButtonsEnabled(enabled) {
-      ["btn-rock", "btn-scissors", "btn-paper"].forEach((id) => {
-        document.getElementById(id).disabled = !enabled;
-      });
-    }
-
-    function highlightSelected(hand) {
-      const map = { rock: "btn-rock", scissors: "btn-scissors", paper: "btn-paper" };
-      Object.entries(map).forEach(([key, id]) => {
-        const el = document.getElementById(id);
-        if (key === hand) {
-          el.classList.add("selected");
-        } else {
-          el.classList.remove("selected");
-        }
-      });
-    }
-
-    init();
-  </script>
-</body>
-</html>
+    const handEmoji = { rock: "✊グー", scissors: "✌️チョ
