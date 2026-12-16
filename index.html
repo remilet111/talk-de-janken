@@ -35,6 +35,51 @@
       margin: 0 0 12px;
       color: #111;
     }
+    .purpose-area {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 16px;
+      text-align: left;
+    }
+    .purpose-label {
+      font-size: 12px;
+      font-weight: bold;
+      color: #64748b;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .purpose-row {
+      display: flex;
+      gap: 8px;
+    }
+    .purpose-input {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+    .purpose-save-btn {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 10px;
+      background: #0ea5e9;
+      color: #fff;
+      font-weight: bold;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .purpose-display {
+      font-size: 15px;
+      font-weight: bold;
+      color: #0f172a;
+      margin-top: 8px;
+      word-break: break-all;
+    }
     .status {
       background: #e8f5e9;
       color: #2e7d32;
@@ -123,6 +168,22 @@
 <body>
   <div class="card">
     <h1>✌️ トークdeジャンケン ✊</h1>
+
+    <div class="purpose-area">
+      <span class="purpose-label">🎯 今回の目的・賭け</span>
+      <div class="purpose-row" id="purposeEditRow">
+        <input
+          type="text"
+          id="purposeInput"
+          class="purpose-input"
+          maxlength="40"
+          placeholder="例：晩ごはんおごり、皿洗いなど"
+        >
+        <button class="purpose-save-btn" id="purposeSaveBtn" onclick="savePurpose()">保存</button>
+      </div>
+      <div class="purpose-display" id="purposeDisplay">目的：未設定（フリー対戦）</div>
+    </div>
+
     <div class="status" id="statusBox">読み込み中...</div>
 
     <div class="players">
@@ -170,7 +231,8 @@
     let roomId = "";
     let myRole = ""; // "p1" or "p2"
     let roomRef = null;
-    let isAikoResetting = false; // あいこ自動リセット重複防止用
+    let currentPurpose = "";
+    let isAikoResetting = false;
 
     const handEmoji = { rock: "✊グー", scissors: "✌️チョキ", paper: "🖐️パー" };
 
@@ -186,8 +248,6 @@
         myUserId = profile.userId;
         myName = profile.displayName;
 
-        // URLに ?room= がついていれば招待された部屋に入り、
-        // ついていなければ毎回新しい部屋を作るよ！
         const params = new URLSearchParams(window.location.search);
         roomId = params.get("room");
         if (!roomId) {
@@ -213,6 +273,7 @@
         await roomRef.set({
           round: 1,
           notifiedRound: 0,
+          purpose: "",
           p1: { uid: myUserId, name: myName, hand: "" },
           p2: null,
           updatedAt: Date.now()
@@ -234,6 +295,20 @@
       }
     }
 
+    async function savePurpose() {
+      if (!roomRef) return;
+      const inputEl = document.getElementById("purposeInput");
+      const text = inputEl.value.trim();
+      try {
+        await roomRef.update({
+          purpose: text,
+          updatedAt: Date.now()
+        });
+      } catch (err) {
+        alert(`目的の保存に失敗したよ: ${err.message || err}`);
+      }
+    }
+
     function listenRoom() {
       roomRef.on("value", async (snap) => {
         const data = snap.val();
@@ -241,8 +316,21 @@
 
         const round = data.round || 1;
         const notifiedRound = data.notifiedRound || 0;
+        currentPurpose = data.purpose || "";
         const p1 = data.p1;
         const p2 = data.p2;
+
+        // 目的表示の更新
+        document.getElementById("purposeDisplay").innerText =
+          currentPurpose ? `目的：${currentPurpose}` : "目的：未設定（フリー対戦）";
+
+        // 相手がまだ入っていなくてP1のときだけ入力欄を表示
+        const canEditPurpose = (myRole === "p1" && !p2);
+        document.getElementById("purposeEditRow").style.display = canEditPurpose ? "flex" : "none";
+        const inputEl = document.getElementById("purposeInput");
+        if (document.activeElement !== inputEl && inputEl.value === "") {
+          inputEl.value = currentPurpose;
+        }
 
         document.getElementById("p1Box").innerText =
           `P1: ${p1.name}${p1.uid === myUserId ? " (自分)" : ""}\n${p1.hand ? "✅ 選択済み" : "🤔 選択中"}`;
@@ -318,10 +406,9 @@
           );
           document.getElementById("resetBtn").style.display = "block";
 
-          // このラウンドがまだ通知されていなければ、勝者側から1回だけ通知して記録するよ！
           if (result === "win" && notifiedRound !== round) {
             await roomRef.update({ notifiedRound: round });
-            sendWinMessage(me.name, opponent.name, myHand, oppHand);
+            sendWinMessage(me.name, opponent.name, myHand, oppHand, currentPurpose);
           }
         }
       });
@@ -359,110 +446,4 @@
     }
 
     async function resetMatch() {
-      const snap = await roomRef.get();
-      const currentRound = (snap.val() && snap.val().round) || 1;
-      await roomRef.update({
-        round: currentRound + 1,
-        "p1/hand": "",
-        "p2/hand": "",
-        updatedAt: Date.now()
-      });
-    }
-
-    async function sendWinMessage(winnerName, loserName, winHand, loseHand) {
-      if (!liff.isInClient()) return;
-      try {
-        await liff.sendMessages([
-          {
-            type: "text",
-            text: `🏆 トークdeジャンケン結果！\n勝者：${winnerName}（${handEmoji[winHand]}）\n敗者：${loserName}（${handEmoji[loseHand]}）`
-          }
-        ]);
-      } catch (e) {
-        console.log("メッセージ送信スキップ:", e);
-      }
-    }
-
-    async function inviteFriend() {
-      try {
-        if (!liff.isInClient()) {
-          alert("LINEアプリ内のトークからLIFF URLで開いてね！");
-          return;
-        }
-        if (!liff.isApiAvailable("shareTargetPicker")) {
-          alert("この環境では招待ピッカーが使えないみたい。LIFF設定の Share target picker が On か確認してね！");
-          return;
-        }
-
-        const liffUrl = `https://liff.line.me/${LIFF_ID}?room=${roomId}`;
-        await liff.shareTargetPicker([
-          {
-            type: "flex",
-            altText: `${myName}さんからジャンケンの招待が届きました！`,
-            contents: {
-              type: "bubble",
-              body: {
-                type: "box",
-                layout: "vertical",
-                contents: [
-                  { type: "text", text: "✌️ トークdeジャンケン ✊", weight: "bold", size: "lg" },
-                  { type: "text", text: `${myName}さんが対戦相手を待っています！`, margin: "md", wrap: true }
-                ]
-              },
-              footer: {
-                type: "box",
-                layout: "vertical",
-                contents: [
-                  {
-                    type: "button",
-                    style: "primary",
-                    color: "#06c755",
-                    action: {
-                      type: "uri",
-                      label: "対戦する！",
-                      uri: liffUrl
-                    }
-                  }
-                ]
-              }
-            }
-          }
-        ]);
-      } catch (err) {
-        alert(`招待エラー: ${err.code || ""} ${err.message || err}`);
-        setStatus(`招待エラー: ${err.message || err}`, false);
-      }
-    }
-
-    function setStatus(text, isAiko) {
-      const box = document.getElementById("statusBox");
-      box.innerText = text;
-      if (isAiko) {
-        box.classList.add("aiko");
-      } else {
-        box.classList.remove("aiko");
-      }
-    }
-
-    function setButtonsEnabled(enabled) {
-      ["btn-rock", "btn-scissors", "btn-paper"].forEach((id) => {
-        document.getElementById(id).disabled = !enabled;
-      });
-    }
-
-    function highlightSelected(hand) {
-      const map = { rock: "btn-rock", scissors: "btn-scissors", paper: "btn-paper" };
-      Object.entries(map).forEach(([key, id]) => {
-        const el = document.getElementById(id);
-        if (key === hand) {
-          el.classList.add("selected");
-        } else {
-          el.classList.remove("selected");
-        }
-      });
-    }
-
-    init();
-  </script>
-</body>
-</html>
+      const snap = await roomRef.get
