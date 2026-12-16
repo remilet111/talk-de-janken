@@ -304,6 +304,8 @@
           purpose: text,
           updatedAt: Date.now()
         });
+        document.getElementById("purposeDisplay").innerText =
+    text ? `目的：${text}` : "目的：未設定（フリー対戦）";
       } catch (err) {
         alert(`目的の保存に失敗したよ: ${err.message || err}`);
       }
