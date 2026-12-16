@@ -94,7 +94,6 @@
 <body>
   <div class="card">
     <h2 id="greeting">読み込み中...</h2>
-    <div class="room-badge" id="roomBadge">ルームID: ----</div>
 
     <div>
       <button class="btn btn-invite" onclick="inviteFriend()">💌 友達・グループに招待を送る</button>
@@ -155,8 +154,6 @@
     const params = new URLSearchParams(window.location.search);
     const roomId = params.get("room") || Math.random().toString(36).substring(2, 8).toUpperCase();
     const roomRef = ref(db, `rooms/${roomId}`);
-
-    document.getElementById("roomBadge").innerText = `ルームID: ${roomId}`;
 
     async function initApp() {
       try {
