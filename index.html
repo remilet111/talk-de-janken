@@ -241,7 +241,6 @@
         const p1 = data.p1;
         const p2 = data.p2;
 
-        // どちらの画面でも 左=P1、右=P2 で統一表示
         document.getElementById("p1Box").innerText =
           `P1: ${p1.name}${p1.uid === myUserId ? " (自分)" : ""}\n${p1.hand ? "✅ 選択済み" : "🤔 選択中"}`;
         document.getElementById("p2Box").innerText =
@@ -249,7 +248,6 @@
             ? `P2: ${p2.name}${p2.uid === myUserId ? " (自分)" : ""}\n${p2.hand ? "✅ 選択済み" : "🤔 選択中"}`
             : "P2: 未参加\n⏳ 待機中";
 
-        // 相手未参加の間は、ジャンケンボタンごと非表示にするよ！
         if (!p2) {
           setHandsVisible(false);
           setStatus("対戦相手を待っています…\n下のボタンから招待を送ってね！", false);
@@ -259,7 +257,6 @@
           return;
         }
 
-        // 2人揃ったら招待ボタンは隠して、ジャンケンボタンを表示するよ！
         document.getElementById("inviteBtn").style.display = "none";
         setHandsVisible(true);
 
@@ -270,4 +267,198 @@
           return;
         }
 
-        const me = myRole === "p1"
+        const me = myRole === "p1" ? p1 : p2;
+        const opponent = myRole === "p1" ? p2 : p1;
+        const myHand = me.hand || "";
+        const oppHand = opponent.hand || "";
+
+        if (!myHand || !oppHand) {
+          isAikoResetting = false;
+          highlightSelected(myHand);
+          if (!myHand) {
+            setStatus(`【第${round}戦】手を選んでね！`, false);
+            setButtonsEnabled(true);
+          } else {
+            setStatus("相手が手を選ぶのを待っています…⏳", false);
+            setButtonsEnabled(false);
+          }
+          document.getElementById("resetBtn").style.display = "none";
+          return;
+        }
+
+        setButtonsEnabled(false);
+        highlightSelected(myHand);
+        const result = judge(myHand, oppHand);
+
+        if (result === "draw") {
+          setStatus(
+            `あいこ！（自分:${handEmoji[myHand]} / 相手:${handEmoji[oppHand]}）\n自動で再戦します…🔥`,
+            true
+          );
+          document.getElementById("resetBtn").style.display = "none";
+
+          if (myRole === "p1" && !isAikoResetting) {
+            isAikoResetting = true;
+            setTimeout(async () => {
+              await roomRef.update({
+                "p1/hand": "",
+                "p2/hand": "",
+                updatedAt: Date.now()
+              });
+            }, 1500);
+          }
+        } else {
+          const resultText = result === "win" ? "🎉 あなたの勝ち！" : "😢 あなたの負け…";
+          setStatus(
+            `${resultText}\n自分: ${handEmoji[myHand]} vs 相手: ${handEmoji[oppHand]}`,
+            false
+          );
+          document.getElementById("resetBtn").style.display = "block";
+
+          if (result === "win" && lastNotifiedRound !== round) {
+            lastNotifiedRound = round;
+            sendWinMessage(me.name, opponent.name, myHand, oppHand);
+          }
+        }
+      });
+    }
+
+    function setHandsVisible(visible) {
+      const handsEl = document.getElementById("handsArea");
+      handsEl.style.display = visible ? "flex" : "none";
+    }
+
+    function judge(myHand, oppHand) {
+      if (myHand === oppHand) return "draw";
+      if (
+        (myHand === "rock" && oppHand === "scissors") ||
+        (myHand === "scissors" && oppHand === "paper") ||
+        (myHand === "paper" && oppHand === "rock")
+      ) {
+        return "win";
+      }
+      return "lose";
+    }
+
+    async function selectHand(hand) {
+      if (myRole !== "p1" && myRole !== "p2") return;
+      setButtonsEnabled(false);
+      try {
+        await roomRef.update({
+          [`${myRole}/hand`]: hand,
+          updatedAt: Date.now()
+        });
+      } catch (err) {
+        setStatus(`送信エラー: ${err.message || err}`, false);
+        setButtonsEnabled(true);
+      }
+    }
+
+    async function resetMatch() {
+      const snap = await roomRef.get();
+      const currentRound = (snap.val() && snap.val().round) || 1;
+      await roomRef.update({
+        round: currentRound + 1,
+        "p1/hand": "",
+        "p2/hand": "",
+        updatedAt: Date.now()
+      });
+    }
+
+    async function sendWinMessage(winnerName, loserName, winHand, loseHand) {
+      if (!liff.isInClient()) return;
+      try {
+        await liff.sendMessages([
+          {
+            type: "text",
+            text: `🏆 トークdeジャンケン結果！\n勝者：${winnerName}（${handEmoji[winHand]}）\n敗者：${loserName}（${handEmoji[loseHand]}）`
+          }
+        ]);
+      } catch (e) {
+        console.log("メッセージ送信スキップ:", e);
+      }
+    }
+
+    async function inviteFriend() {
+      try {
+        if (!liff.isInClient()) {
+          alert("LINEアプリ内のトークからLIFF URLで開いてね！");
+          return;
+        }
+        if (!liff.isApiAvailable("shareTargetPicker")) {
+          alert("この環境では招待ピッカーが使えないみたい。LIFF設定の Share target picker が On か確認してね！");
+          return;
+        }
+
+        const liffUrl = `https://liff.line.me/${LIFF_ID}?room=${roomId}`;
+        await liff.shareTargetPicker([
+          {
+            type: "flex",
+            altText: `${myName}さんからジャンケンの招待が届きました！`,
+            contents: {
+              type: "bubble",
+              body: {
+                type: "box",
+                layout: "vertical",
+                contents: [
+                  { type: "text", text: "✌️ トークdeジャンケン ✊", weight: "bold", size: "lg" },
+                  { type: "text", text: `${myName}さんが対戦相手を待っています！`, margin: "md", wrap: true }
+                ]
+              },
+              footer: {
+                type: "box",
+                layout: "vertical",
+                contents: [
+                  {
+                    type: "button",
+                    style: "primary",
+                    color: "#06c755",
+                    action: {
+                      type: "uri",
+                      label: "対戦する！",
+                      uri: liffUrl
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]);
+      } catch (err) {
+        alert(`招待エラー: ${err.code || ""} ${err.message || err}`);
+        setStatus(`招待エラー: ${err.message || err}`, false);
+      }
+    }
+
+    function setStatus(text, isAiko) {
+      const box = document.getElementById("statusBox");
+      box.innerText = text;
+      if (isAiko) {
+        box.classList.add("aiko");
+      } else {
+        box.classList.remove("aiko");
+      }
+    }
+
+    function setButtonsEnabled(enabled) {
+      ["btn-rock", "btn-scissors", "btn-paper"].forEach((id) => {
+        document.getElementById(id).disabled = !enabled;
+      });
+    }
+
+    function highlightSelected(hand) {
+      const map = { rock: "btn-rock", scissors: "btn-scissors", paper: "btn-paper" };
+      Object.entries(map).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (key === hand) {
+          el.classList.add("selected");
+        } else {
+          el.classList.remove("selected");
+        }
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
